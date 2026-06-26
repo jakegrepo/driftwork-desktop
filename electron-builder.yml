@@ -28,8 +28,9 @@ protocols:
 # app-update.yml. `npm run release` publishes installers here.
 publish:
   provider: github
-  owner: YOUR_GITHUB_USER
+  owner: jakegrepo
   repo: driftwork-desktop
+  releaseType: release
 
 win:
   target: nsis

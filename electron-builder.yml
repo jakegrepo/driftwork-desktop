@@ -42,7 +42,10 @@ nsis:
   allowToChangeInstallationDirectory: false
 
 mac:
-  target: dmg
+  # zip (not dmg): it's what electron-updater requires for macOS auto-update, and
+  # the dmg builder fails on the macOS-15 CI runners ("<projectDir> not a file").
+  # Download = unzip → drag Driftwork.app to Applications.
+  target: zip
   category: public.app-category.developer-tools
   icon: build/icon.png
 

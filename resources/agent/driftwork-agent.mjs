@@ -61,7 +61,13 @@ const FORCE_DELETE = has("--force-delete");          // bypass the mass-delete s
 // to .driftwork/trash (recoverable), never hard-unlinked. (See SAFETY_STOP.txt.)
 const MASS_DELETE_ABS = 20;
 const MASS_DELETE_RATIO = 0.5;
-const AGENT_VERSION = "3.3.0"; // delete-safety: mass-delete circuit breaker + trash
+const ALLOW_LARGE = has("--allow-large"); // bypass the huge-folder guard below
+// Huge-folder circuit breaker: a folder with thousands of files / many GB to sync
+// is almost always the wrong target (a whole dev root, build output, a cache).
+// Refuse until the user narrows it (.driftignore / a subfolder) or opts in.
+const MAX_SYNC_FILES = 5000;
+const MAX_SYNC_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB
+const AGENT_VERSION = "3.4.0"; // skip >2GB files + huge-folder guard
 
 // lifecycle command detection (positional subcommand OR flag)
 const SUBCMD = process.argv[2] && !process.argv[2].startsWith("-") ? process.argv[2] : null;
@@ -578,10 +584,39 @@ async function syncOnce() {
   const stateFiles = state.files || {};
 
   const local = new Map();
+  const skippedBig = [];
+  let localBytes = 0;
   for await (const { full, rel } of walk(ROOT)) {
     let s;
     try { s = await stat(full); } catch { continue; }
+    // (a) Files over the per-file cap can't be uploaded — skip them with a clear
+    // warning instead of registering un-syncable "lazy" rows the user can't act on.
+    if (s.size > MAX_UPLOAD) { skippedBig.push({ rel, size: s.size }); continue; }
     local.set(rel, { full, size: s.size, mtime: s.mtime });
+    localBytes += s.size;
+  }
+  if (skippedBig.length) {
+    const gb = (n) => (n / 1073741824).toFixed(1);
+    const sample = skippedBig.slice(0, 5).map((f) => `${f.rel} (${gb(f.size)}GB)`).join(", ");
+    console.error(
+      `⚠ Skipping ${skippedBig.length} file(s) over the ${(MAX_UPLOAD / 1073741824).toFixed(0)}GB limit — too large to sync: ` +
+      sample + (skippedBig.length > 5 ? ` … +${skippedBig.length - 5} more` : "") +
+      `. Exclude them in .driftignore to silence this.`,
+    );
+  }
+
+  // (b) Huge-folder circuit breaker — refuse a folder that's almost certainly the
+  // wrong target (a whole dev root / build output / cache) so it can't silently
+  // try to push tens of thousands of files. Honor an explicit --allow-large.
+  if (!ALLOW_LARGE && (local.size > MAX_SYNC_FILES || localBytes > MAX_SYNC_BYTES)) {
+    const msg =
+      `Driftwork: this folder has ${local.size.toLocaleString()} files / ${(localBytes / 1073741824).toFixed(1)}GB to\n` +
+      `sync — almost certainly more than you meant (a whole dev root, build output, caches…).\n` +
+      `Refusing to sync it. Add a .driftignore to exclude the heavy stuff, or point the agent at a\n` +
+      `specific subfolder, then re-run. To sync it anyway, add --allow-large.\n`;
+    console.error("\n✗ " + msg);
+    try { await mkdir(STATE_DIR, { recursive: true }); await writeFile(join(STATE_DIR, "TOO_LARGE.txt"), msg); } catch {}
+    return; // skip the whole pass — no hashing, uploads, or deletes
   }
 
   const allPaths = new Set([...manifest.keys(), ...local.keys(), ...Object.keys(stateFiles)]);

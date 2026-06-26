@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
+    <title>Connect a folder — Driftwork</title>
+    <link rel="stylesheet" href="pair.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="head">
+        <div class="logo" aria-hidden="true"></div>
+        <div>
+          <h1>Connect a folder</h1>
+          <p class="sub">Paste the connect command from your dashboard, pick a folder, and Driftwork keeps it in sync.</p>
+        </div>
+      </header>
+
+      <label class="field">
+        <span class="lbl">Connect command <span class="hint">— or just your token</span></span>
+        <textarea id="paste" rows="3" spellcheck="false"
+          placeholder="node driftwork-agent.mjs --token dwk_… --server https://… --workspace …"></textarea>
+        <span class="parsed" id="parsed"></span>
+      </label>
+
+      <div class="row">
+        <label class="field grow">
+          <span class="lbl">Folder</span>
+          <div class="folder">
+            <input id="folder" type="text" readonly placeholder="No folder chosen" />
+            <button id="browse" class="btn ghost" type="button">Browse…</button>
+          </div>
+        </label>
+      </div>
+
+      <details class="adv">
+        <summary>Advanced</summary>
+        <label class="field">
+          <span class="lbl">Server</span>
+          <input id="server" type="text" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span class="lbl">Workspace ID</span>
+          <input id="workspace" type="text" spellcheck="false" placeholder="00000000-0000-0000-0000-000000000000" />
+        </label>
+        <label class="field">
+          <span class="lbl">Token</span>
+          <input id="token" type="password" spellcheck="false" placeholder="dwk_…" />
+        </label>
+        <label class="check">
+          <input id="env" type="checkbox" />
+          <span>Sync <code>.env</code> secrets to this folder <span class="hint">(pulls plaintext — only on machines you trust)</span></span>
+        </label>
+      </details>
+
+      <p class="msg" id="msg"></p>
+
+      <footer class="actions">
+        <button id="cancel" class="btn ghost" type="button">Cancel</button>
+        <button id="connect" class="btn primary" type="button" disabled>Connect</button>
+      </footer>
+    </main>
+    <script src="pair.js"></script>
+  </body>
+</html>

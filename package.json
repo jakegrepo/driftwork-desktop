@@ -1,0 +1,29 @@
+{
+  "name": "driftwork-desktop",
+  "productName": "Driftwork",
+  "version": "0.1.0",
+  "description": "Driftwork menubar app — keep your folders byte-identical across machines and cloud agents, no terminal required.",
+  "main": "src/main/main.js",
+  "author": "Driftwork",
+  "license": "UNLICENSED",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "comment": "Set this to the real repo — electron-builder + the auto-updater read owner/repo from electron-builder.yml `publish`.",
+    "url": "https://github.com/YOUR_GITHUB_USER/driftwork-desktop.git"
+  },
+  "scripts": {
+    "start": "electron .",
+    "build-icon": "node scripts/gen-build-icon.js",
+    "pack": "npm run build-icon && electron-builder --dir",
+    "dist": "npm run build-icon && electron-builder",
+    "release": "npm run build-icon && electron-builder --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  }
+}

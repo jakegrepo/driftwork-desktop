@@ -1,0 +1,51 @@
+appId: dev.driftwork.desktop
+productName: Driftwork
+copyright: Driftwork
+
+directories:
+  output: dist
+  buildResources: build
+
+# The app source. The agent + icons ship as unpacked resources so we can spawn
+# the agent with Electron's bundled Node (ELECTRON_RUN_AS_NODE) at runtime.
+files:
+  - src/**/*
+  - package.json
+
+extraResources:
+  - from: resources
+    to: resources
+
+# Registers driftwork:// so the website's "Connect" button can deep-link into
+# the installed app (prefilled pairing) instead of handing out a shell command.
+protocols:
+  - name: Driftwork
+    schemes:
+      - driftwork
+
+# Update feed + release target. Set owner/repo to the real GitHub repo; the
+# auto-updater (electron-updater) reads this same config from the built
+# app-update.yml. `npm run release` publishes installers here.
+publish:
+  provider: github
+  owner: YOUR_GITHUB_USER
+  repo: driftwork-desktop
+
+win:
+  target: nsis
+  icon: build/icon.png
+
+nsis:
+  oneClick: true
+  perMachine: false
+  allowToChangeInstallationDirectory: false
+
+mac:
+  target: dmg
+  category: public.app-category.developer-tools
+  icon: build/icon.png
+
+linux:
+  target: AppImage
+  category: Utility
+  icon: build/icon.png

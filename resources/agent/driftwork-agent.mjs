@@ -53,7 +53,7 @@ const ENV_SYNC = has("--env");
 const KIND = arg("kind", "machine");               // machine | cloud-agent | ci
 const HYDRATE = has("--hydrate");                   // one-shot full pull, then exit
 const PULL_ONLY = has("--pull-only") || HYDRATE;    // download only, never upload
-const AGENT_VERSION = "3.1.0"; // direct-to-R2 presigned upload/download
+const AGENT_VERSION = "3.2.0"; // + Java/build-artifact default ignores
 
 // lifecycle command detection (positional subcommand OR flag)
 const SUBCMD = process.argv[2] && !process.argv[2].startsWith("-") ? process.argv[2] : null;
@@ -314,6 +314,9 @@ const DEFAULT_IGNORES = new Set([
   ".git", "node_modules", ".next", "dist", "build", "out", ".turbo",
   ".cache", ".DS_Store", "coverage", ".venv", "__pycache__", ".idea", ".vscode",
   ".driftwork",
+  // Java/JVM + heavy build artifacts — these used to be uploaded by default and
+  // could choke the first sync on a large project. Negate in .driftignore if needed.
+  "target", ".gradle", "cache", "*.jar", "*.class", "*.war",
 ]);
 let exclusionPatterns = [];
 buildIgnoreRules([], ""); // sensible defaults until the first config fetch

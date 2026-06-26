@@ -19,6 +19,10 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    # macOS packaging is finicky on hosted runners without a signing cert; don't
+    # let it block a release — Windows + Linux still publish. Remove once macOS
+    # builds reliably (e.g. with a Developer-ID cert in secrets).
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

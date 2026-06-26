@@ -48,6 +48,9 @@ mac:
   target: zip
   category: public.app-category.developer-tools
   icon: build/icon.png
+  # No cert → skip signing entirely (ad-hoc signing breaks on the CI runner).
+  # Once you add a Developer-ID cert + secrets, drop this line to sign + notarize.
+  identity: null
 
 linux:
   target: AppImage

@@ -29,6 +29,9 @@ jobs:
       - name: Build and publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # No macOS cert yet → skip ad-hoc signing (it fails on CI runners with
+          # "<projectDir> not a file"). Auto-enables once CSC_LINK is set.
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK != '' }}
           # --- Code signing (add these as repo secrets to ship warning-free) ---
           # Windows: CSC_LINK (base64 .pfx) + CSC_KEY_PASSWORD
           # macOS:   CSC_LINK (base64 .p12) + CSC_KEY_PASSWORD

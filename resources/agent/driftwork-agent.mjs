@@ -29,7 +29,7 @@
  * .env, .git, node_modules, build output, .driftwork/ and this agent file are
  * never uploaded as file content.
  */
-import { readdir, stat, readFile, writeFile, mkdir, unlink, utimes, copyFile, appendFile } from "node:fs/promises";
+import { readdir, stat, readFile, writeFile, mkdir, unlink, utimes, copyFile, appendFile, rename } from "node:fs/promises";
 import { openSync, readFileSync, writeFileSync, unlinkSync, mkdirSync, watch } from "node:fs";
 import { join, relative, sep, dirname, resolve } from "node:path";
 import { createHash } from "node:crypto";
@@ -53,7 +53,15 @@ const ENV_SYNC = has("--env");
 const KIND = arg("kind", "machine");               // machine | cloud-agent | ci
 const HYDRATE = has("--hydrate");                   // one-shot full pull, then exit
 const PULL_ONLY = has("--pull-only") || HYDRATE;    // download only, never upload
-const AGENT_VERSION = "3.2.0"; // + Java/build-artifact default ignores
+const NO_DELETE = has("--no-delete");               // additive sync — never delete anything
+const FORCE_DELETE = has("--force-delete");          // bypass the mass-delete safety stop
+// Mass-deletion circuit breaker: a single pass that would delete the WHOLE folder
+// (or a large share) is a remote reset / wrong-workspace pairing / another peer's
+// bad delete — NOT an intentional wipe. Refuse it. Deletes that DO proceed are moved
+// to .driftwork/trash (recoverable), never hard-unlinked. (See SAFETY_STOP.txt.)
+const MASS_DELETE_ABS = 20;
+const MASS_DELETE_RATIO = 0.5;
+const AGENT_VERSION = "3.3.0"; // delete-safety: mass-delete circuit breaker + trash
 
 // lifecycle command detection (positional subcommand OR flag)
 const SUBCMD = process.argv[2] && !process.argv[2].startsWith("-") ? process.argv[2] : null;
@@ -511,6 +519,46 @@ async function logConflict(rel, winner, loserName) {
   } catch {}
 }
 
+// ---- delete safety ------------------------------------------------------
+// A remote that suddenly lost most of its files (workspace reset, a folder paired
+// to the WRONG workspace, or another peer's bad delete) must NEVER silently wipe
+// this folder. wouldWipe() trips on "delete the whole folder" or a large share.
+function wouldWipe(count, base) {
+  if (count <= 0) return false;
+  if (base >= 5 && count >= base) return true;                          // the ENTIRE folder
+  return count >= MASS_DELETE_ABS && count >= base * MASS_DELETE_RATIO;  // a large share
+}
+
+// Honored deletes are MOVED to .driftwork/trash/<pass>/ — recoverable, never
+// hard-unlinked. (Cross-volume safe: rename first, copy+unlink as fallback.)
+let trashStamp = null;
+async function trashFile(full, rel) {
+  try {
+    if (!trashStamp) trashStamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const dest = join(STATE_DIR, "trash", trashStamp, rel);
+    await mkdir(dirname(dest), { recursive: true });
+    try { await rename(full, dest); }
+    catch { await copyFile(full, dest); await unlink(full); }
+    return true;
+  } catch (e) {
+    console.error(`[trash] could not move ${rel}: ${e.message}`);
+    return false;
+  }
+}
+
+async function safetyStop(count, kind, base) {
+  const pct = Math.round((count / Math.max(base, 1)) * 100);
+  const msg =
+    `Driftwork SAFETY STOP @ ${new Date().toISOString()}\n` +
+    `Refused to delete ${count} ${kind.toUpperCase()} files in one pass (${pct}% of ${base}).\n` +
+    `This almost always means the remote was reset, this folder is paired to the WRONG\n` +
+    `workspace, or another machine deleted them by mistake — NOT that you meant to wipe\n` +
+    `everything. NOTHING was deleted. Fix the pairing (or re-run with --force-delete if this\n` +
+    `really is intended), then re-sync.\n`;
+  console.error("\n✗ " + msg);
+  try { await mkdir(STATE_DIR, { recursive: true }); await writeFile(join(STATE_DIR, "SAFETY_STOP.txt"), msg); } catch {}
+}
+
 async function report(files, deleted) {
   if (!files.length && !deleted.length) return;
   await withRetry("report", () =>
@@ -540,6 +588,7 @@ async function syncOnce() {
   const newState = { files: {}, env: state.env || {} };
   const toUpload = [];
   const deletedRemote = [];
+  const toDeleteLocal = [];
   let downloaded = 0, deletedLocal = 0, conflicts = 0;
 
   for (const path of allPaths) {
@@ -554,7 +603,9 @@ async function syncOnce() {
     if (!m && !loc) continue;
 
     if (!m && loc) {
-      if (st && st.hash === localHash) { try { await unlink(loc.full); deletedLocal++; } catch {} }
+      // Gone from remote but present + unchanged locally: a DELETE candidate.
+      // Collected, NOT applied here — the mass-delete breaker decides below.
+      if (st && st.hash === localHash) toDeleteLocal.push({ path, full: loc.full });
       else toUpload.push(path);
       continue;
     }
@@ -599,6 +650,24 @@ async function syncOnce() {
     if (!local.has(path) && manifest.has(path) && !deletedRemote.includes(path) && !newState.files[path]) {
       deletedRemote.push(path);
     }
+  }
+
+  // ── delete safety: gate deletes through the circuit breaker + trash ──────
+  if (NO_DELETE) { toDeleteLocal.length = 0; deletedRemote.length = 0; }
+  const wipeLocal = wouldWipe(toDeleteLocal.length, local.size);
+  const wipeRemote = wouldWipe(deletedRemote.length, manifest.size);
+  if (!FORCE_DELETE && (wipeLocal || wipeRemote)) {
+    await safetyStop(
+      wipeLocal ? toDeleteLocal.length : deletedRemote.length,
+      wipeLocal ? "local" : "remote",
+      wipeLocal ? local.size : manifest.size,
+    );
+    // Keep everything. The kept local files now have no baseline entry, so the
+    // NEXT pass re-uploads them and RESTORES the remote instead of wiping local.
+    toDeleteLocal.length = 0;
+    deletedRemote.length = 0;
+  } else {
+    for (const d of toDeleteLocal) { if (await trashFile(d.full, d.path)) deletedLocal++; }
   }
 
   // uploads (suppressed for pull-only / hydrate agents)
